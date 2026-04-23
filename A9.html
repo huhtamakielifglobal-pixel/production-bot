@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <title>مساعد الإنتاج الموحد</title>
+    <style>
+        :root { --bot-color: #f1f0f0; --user-color: #0084ff; }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #e5ddd5; margin: 0; display: flex; flex-direction: column; height: 100vh; }
+        
+        /* تصميم شاشة الشات */
+        #chat-container { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 10px; }
+        .msg { max-width: 80%; padding: 12px 16px; border-radius: 15px; font-size: 16px; line-height: 1.4; position: relative; }
+        .bot-msg { background: white; align-self: flex-start; border-bottom-right-radius: 2px; box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
+        .user-msg { background: #dcf8c6; align-self: flex-end; border-bottom-left-radius: 2px; box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
+        
+        /* منطقة التحكم */
+        .controls { background: white; padding: 20px; text-align: center; border-top: 1px solid #ccc; }
+        #mic-btn { width: 70px; height: 70px; border-radius: 50%; border: none; background: #25d366; color: white; font-size: 24px; cursor: pointer; box-shadow: 0 4px 10px rgba(0,0,0,0.2); transition: 0.3s; }
+        #mic-btn.listening { background: #ff3b30; transform: scale(1.1); animation: pulse 1s infinite; }
+        
+        @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(255, 59, 48, 0.7); } 70% { box-shadow: 0 0 0 15px rgba(255, 59, 48, 0); } 100% { box-shadow: 0 0 0 0 rgba(255, 59, 48, 0); } }
+        .status { font-size: 14px; color: #666; margin-top: 10px; }
+    </style>
+</head>
+<body>
+
+<div id="chat-container">
+    <div class="msg bot-msg">🤖 أهلاً بك يا باشمهندس محمد. أنا مساعدك الرقمي لتسجيل الإنتاج.</div>
+</div>
+
+<div class="controls">
+    <button id="mic-btn">🎤</button>
+    <div class="status" id="status-text">اضغط على الميكروفون للبدء</div>
+</div>
+
+<script>
+    // 1. تعريف المدخلات الـ 7 بالترتيب
+    const questions = [
+        { id: "prod_qty", label: "كمية الإنتاج", text: "كم هي كمية الإنتاج اليوم؟", type: "number" },
+        { id: "waste_qty", label: "كمية الهالك", text: "وما هي كمية الهالك؟", type: "number" },
+        { id: "meter_qty", label: "الإنتاج بالمتر/أكياس", text: "سجل الآن الإنتاج بالمتر أو الأكياس.", type: "number" },
+        { id: "staff_name", label: "اسم المسؤول", text: "من هو المسؤول عن هذه الوردية؟", type: "text" },
+        { id: "shift", label: "الوردية", text: "هل نحن في الوردية الصباحية أم المسائية؟", type: "text" },
+        { id: "product_type", label: "نوع المنتج", text: "ما هو نوع المنتج الحالي؟", type: "text" },
+        { id: "notes", label: "ملاحظات الجودة", text: "هل توجد أي ملاحظات على الجودة؟", type: "text" }
+    ];
+
+    let currentStep = 0;
+    let entryData = {};
+    const chatContainer = document.getElementById('chat-container');
+    const micBtn = document.getElementById('mic-btn');
+    const statusText = document.getElementById('status-text');
+
+    // وظيفة لإضافة الرسائل للشاشة
+    function addMsg(content, isBot = true) {
+        const div = document.createElement('div');
+        div.className = `msg ${isBot ? 'bot-msg' : 'user-msg'}`;
+        div.innerText = content;
+        chatContainer.appendChild(div);
+        chatContainer.scrollTop = chatContainer.scrollHeight;
+    }
+
+    // التعرف على الصوت
+    const recognition = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
+    recognition.lang = 'ar-EG';
+
+    micBtn.onclick = () => {
+        try { recognition.start(); } catch(e) { console.log("جاري التسجيل بالفعل"); }
+    };
+
+    recognition.onstart = () => {
+        micBtn.classList.add('listening');
+        statusText.innerText = "جاري الاستماع...";
+    };
+
+    recognition.onresult = (event) => {
+        const val = event.results[0][0].transcript;
+        micBtn.classList.remove('listening');
+        
+        // معالجة الإجابة
+        let processedVal = questions[currentStep].type === "number" ? val.replace(/[^0-9]/g, '') : val;
+        
+        if (processedVal === "" && questions[currentStep].type === "number") {
+            addMsg("عذراً، لم أسمع رقماً واضحاً. حاول مرة أخرى.", true);
+            return;
+        }
+
+        addMsg(val, false); // إظهار رد المستخدم
+        entryData[questions[currentStep].id] = processedVal;
+
+        // الانتقال للسؤال التالي
+        currentStep++;
+        if (currentStep < questions.length) {
+            setTimeout(() => addMsg(questions[currentStep].text, true), 500);
+        } else {
+            finishEntry();
+        }
+    };
+
+    recognition.onend = () => micBtn.classList.remove('listening');
+
+    // إنهاء التسجيل وإرساله للسحابة
+    async function finishEntry() {
+        addMsg("تم تجميع كل البيانات. جاري الحفظ في النظام المركزي... ⏳", true);
+        
+        // *** هذا هو الرابط الذي يربط كل الأجهزة ببعضها ***
+        const webhookURL = "YOUR_POWER_AUTOMATE_WEBHOOK_URL"; 
+
+        try {
+            const response = await fetch(webhookURL, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(entryData)
+            });
+
+            if (response.ok) {
+                addMsg("✅ تم الحفظ بنجاح في ملف الإكسيل المركزي! شكراً لك.", true);
+                // إعادة التصفير لبدء عملية جديدة
+                currentStep = 0;
+                entryData = {};
+                setTimeout(() => addMsg(questions[0].text, true), 3000);
+            }
+        } catch (error) {
+            addMsg("❌ حدث خطأ في الاتصال بالسحابة. تأكد من الإنترنت.", true);
+        }
+    }
+
+    // تشغيل أول سؤال عند الفتح
+    window.onload = () => {
+        setTimeout(() => addMsg(questions[0].text, true), 1000);
+    };
+</script>
+
+</body>
+</html>
